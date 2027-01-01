@@ -140,7 +140,6 @@ jobs:
           mkdir -p "$STAGE/bin" "$STAGE/lib" "$STAGE/include"
           cp "$PREFIX/bin/ffmpeg" "$PREFIX/bin/ffprobe" "$STAGE/bin/"
           cp -R "$PREFIX/include/mpv" "$STAGE/include/mpv"
-          cp -P "$PREFIX/lib/libmpv.2.dylib" "$STAGE/lib/" 2>/dev/null || cp "$PREFIX"/lib/libmpv*.dylib "$STAGE/lib/"
 
           # Recursively gather all non-system dylib dependencies into stage/lib
           copy_deps() {
@@ -167,12 +166,15 @@ jobs:
           }
 
           # Normalize symlinks to real files first
+          # Copy canonical major-SONAME dylibs (resolving symlinks once, zero duplicates)
           for d in "$PREFIX"/lib/libav*.dylib "$PREFIX"/lib/libsw*.dylib "$PREFIX"/lib/libmpv*.dylib; do
-            [ -f "$d" ] || continue
+            [ -e "$d" ] || continue
             base="$(basename "$d")"
-            if [ ! -L "$d" ] && [ ! -f "$STAGE/lib/$base" ]; then
-              cp -L "$d" "$STAGE/lib/$base"
-              chmod 755 "$STAGE/lib/$base"
+            if echo "$base" | grep -qE '^lib(avcodec|avdevice|avfilter|avformat|avutil|swresample|swscale|postproc|mpv)\.[0-9]+\.dylib$'; then
+              if [ ! -f "$STAGE/lib/$base" ]; then
+                cp -L "$d" "$STAGE/lib/$base"
+                chmod 755 "$STAGE/lib/$base"
+              fi
             fi
           done
           # Ensure canonical libmpv.2.dylib filename exists
@@ -430,6 +432,7 @@ jobs:
           cd "ffmpeg-${FFMPEG_VER}"
           ./configure \
             --prefix="$PREFIX" \
+            --pkg-config-flags="--static" \
             --enable-shared \
             --disable-static \
             --disable-gpl \
@@ -513,12 +516,15 @@ jobs:
             done
           }
 
+          # Copy canonical major-SONAME dylibs (resolving symlinks once, zero duplicates)
           for d in "$PREFIX"/lib/libav*.dylib "$PREFIX"/lib/libsw*.dylib "$PREFIX"/lib/libmpv*.dylib; do
-            [ -f "$d" ] || continue
+            [ -e "$d" ] || continue
             base="$(basename "$d")"
-            if [ ! -L "$d" ] && [ ! -f "$STAGE/lib/$base" ]; then
-              cp -L "$d" "$STAGE/lib/$base"
-              chmod 755 "$STAGE/lib/$base"
+            if echo "$base" | grep -qE '^lib(avcodec|avdevice|avfilter|avformat|avutil|swresample|swscale|postproc|mpv)\.[0-9]+\.dylib$'; then
+              if [ ! -f "$STAGE/lib/$base" ]; then
+                cp -L "$d" "$STAGE/lib/$base"
+                chmod 755 "$STAGE/lib/$base"
+              fi
             fi
           done
           if [ ! -f "$STAGE/lib/libmpv.2.dylib" ]; then
