@@ -141,31 +141,59 @@ jobs:
           cp "$PREFIX/bin/ffmpeg" "$PREFIX/bin/ffprobe" "$STAGE/bin/"
           cp -R "$PREFIX/include/mpv" "$STAGE/include/mpv"
 
-          # Recursively gather all non-system dylib dependencies into stage/lib
+          # Recursively gather all non-system dylib dependencies (including @rpath/*) into stage/lib
+          BREW_PREFIX="$(brew --prefix 2>/dev/null || true)"
+          resolve_dep() {
+            local dep="$1"
+            local base="$2"
+            if [ -f "$PREFIX/lib/$base" ]; then
+              echo "$PREFIX/lib/$base"
+              return 0
+            fi
+            case "$dep" in
+              /*)
+                if [ -f "$dep" ]; then
+                  echo "$dep"
+                  return 0
+                fi
+                ;;
+            esac
+            if [ -n "$BREW_PREFIX" ] && [ -f "$BREW_PREFIX/lib/$base" ]; then
+              echo "$BREW_PREFIX/lib/$base"
+              return 0
+            fi
+            if [ -n "$BREW_PREFIX" ] && [ -d "$BREW_PREFIX/opt" ]; then
+              local found
+              found="$(find -L "$BREW_PREFIX/opt" -maxdepth 3 -name "$base" 2>/dev/null | head -n 1 || true)"
+              if [ -n "$found" ] && [ -f "$found" ]; then
+                echo "$found"
+                return 0
+              fi
+            fi
+            return 1
+          }
+
           copy_deps() {
             local target="$1"
             otool -L "$target" | tail -n +2 | awk '{print $1}' | while read -r dep; do
               case "$dep" in
-                /System/*|/usr/lib/*|@*) continue ;;
+                /System/*|/usr/lib/*|@loader_path/*|@executable_path/*) continue ;;
               esac
               local base
               base="$(basename "$dep")"
               if [ ! -f "$STAGE/lib/$base" ]; then
-                if [ -f "$PREFIX/lib/$base" ]; then
-                  cp -L "$PREFIX/lib/$base" "$STAGE/lib/$base"
-                elif [ -f "$dep" ]; then
-                  cp -L "$dep" "$STAGE/lib/$base"
+                local src
+                src="$(resolve_dep "$dep" "$base" || true)"
+                if [ -n "$src" ]; then
+                  cp -L "$src" "$STAGE/lib/$base"
+                  chmod 755 "$STAGE/lib/$base"
                 else
                   echo "Warning: unresolved dep $dep from $target" >&2
-                  continue
                 fi
-                chmod 755 "$STAGE/lib/$base"
-                copy_deps "$STAGE/lib/$base"
               fi
             done
           }
 
-          # Normalize symlinks to real files first
           # Copy canonical major-SONAME dylibs (resolving symlinks once, zero duplicates)
           for d in "$PREFIX"/lib/libav*.dylib "$PREFIX"/lib/libsw*.dylib "$PREFIX"/lib/libmpv*.dylib; do
             [ -e "$d" ] || continue
@@ -177,16 +205,26 @@ jobs:
               fi
             fi
           done
-          # Ensure canonical libmpv.2.dylib filename exists
           if [ ! -f "$STAGE/lib/libmpv.2.dylib" ]; then
             MPV_REAL="$(find "$STAGE/lib" -maxdepth 1 -name 'libmpv*.dylib' | head -n 1)"
             [ -n "$MPV_REAL" ] && cp "$MPV_REAL" "$STAGE/lib/libmpv.2.dylib"
           fi
-          copy_deps "$STAGE/bin/ffmpeg"
-          copy_deps "$STAGE/bin/ffprobe"
-          for d in "$STAGE"/lib/*.dylib; do
-            copy_deps "$d"
+
+          # Fixed-point loop to resolve all transitive deps including @rpath/*
+          PREV_COUNT=0
+          while true; do
+            copy_deps "$STAGE/bin/ffmpeg"
+            copy_deps "$STAGE/bin/ffprobe"
+            for d in "$STAGE"/lib/*.dylib; do
+              copy_deps "$d"
+            done
+            CUR_COUNT="$(ls -1 "$STAGE/lib"/*.dylib | wc -l | tr -d ' ')"
+            if [ "$CUR_COUNT" -eq "$PREV_COUNT" ]; then
+              break
+            fi
+            PREV_COUNT="$CUR_COUNT"
           done
+          echo "Bundled $CUR_COUNT relocated dylibs in $STAGE/lib"
 
           # Rewrite install names inside stage/lib to @loader_path/<name>
           for d in "$STAGE"/lib/*.dylib; do
