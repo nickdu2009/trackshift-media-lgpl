@@ -369,7 +369,7 @@ jobs:
           mkdir -p "$PREFIX/bin" "$PREFIX/lib/pkgconfig" "$SRC"
           python3 -m venv "$VENV"
           "$VENV/bin/pip" install --quiet meson ninja jinja2
-          if ! command -v autoreconf >/dev/null 2>&1; then
+          if ! command -v autoreconf >/dev/null 2>&1 || ! command -v aclocal >/dev/null 2>&1 || ! command -v glibtoolize >/dev/null 2>&1; then
             brew install --quiet autoconf automake libtool
           fi
           export PATH="$PREFIX/bin:$VENV/bin:$PATH"
@@ -404,7 +404,12 @@ jobs:
 
           echo "::group::zimg 3.0.5"
           cd "$SRC" && curl --retry 5 --retry-all-errors --retry-delay 3 -fsSL "https://github.com/sekrit-twc/zimg/archive/refs/tags/release-3.0.5.tar.gz" -o zimg.tar.gz && tar -xf zimg.tar.gz
-          cd zimg-release-3.0.5 && ./autogen.sh && ./configure --prefix="$PREFIX" --enable-static --disable-shared STL_LIBS="-lc++" && make -j"$NCPU" && make install
+          cd zimg-release-3.0.5
+          ./autogen.sh
+          ./configure --prefix="$PREFIX" --enable-static --disable-shared STL_LIBS="-lc++"
+          make -j"$NCPU"
+          make install
+          test -f "$PREFIX/lib/pkgconfig/zimg.pc"
           echo "::endgroup::"
 
           echo "::group::freetype 2.13.3"
