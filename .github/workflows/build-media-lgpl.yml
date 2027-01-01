@@ -362,28 +362,29 @@ jobs:
       - name: Build zero-Homebrew static LGPL deps (darwin-x64)
         run: |
           set -euo pipefail
+          TOOLS="$RUNNER_TEMP/tools"
           PREFIX="$RUNNER_TEMP/media-prefix"
           SRC="$RUNNER_TEMP/src"
           VENV="$RUNNER_TEMP/pl-venv"
           NCPU="$(sysctl -n hw.ncpu)"
-          mkdir -p "$PREFIX/bin" "$PREFIX/lib/pkgconfig" "$SRC"
+          mkdir -p "$TOOLS/bin" "$PREFIX/bin" "$PREFIX/lib/pkgconfig" "$SRC"
           python3 -m venv "$VENV"
           "$VENV/bin/pip" install --quiet meson ninja jinja2
           if ! command -v autoreconf >/dev/null 2>&1 || ! command -v aclocal >/dev/null 2>&1 || ! command -v glibtoolize >/dev/null 2>&1; then
             brew install --quiet autoconf automake libtool
           fi
-          export PATH="$PREFIX/bin:$VENV/bin:$PATH"
+          export PATH="$TOOLS/bin:$PREFIX/bin:$VENV/bin:$PATH"
           export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
 
           echo "::group::nasm 2.16.03"
           cd "$SRC" && curl --retry 5 --retry-all-errors --retry-delay 3 -fsSL "https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/nasm-2.16.03.tar.xz" -o nasm.tar.xz && tar -xf nasm.tar.xz
-          cd nasm-2.16.03 && ./configure --prefix="$PREFIX" && make -j"$NCPU" && make install
+          cd nasm-2.16.03 && ./configure --prefix="$TOOLS" && make -j"$NCPU" && make install
           echo "::endgroup::"
 
           echo "::group::pkgconf 2.3.0"
           cd "$SRC" && curl --retry 5 --retry-all-errors --retry-delay 3 -fsSL "https://distfiles.dereferenced.org/pkgconf/pkgconf-2.3.0.tar.xz" -o pkgconf.tar.xz && tar -xf pkgconf.tar.xz
-          cd pkgconf-2.3.0 && meson setup build --prefix="$PREFIX" --libdir=lib --buildtype=release -Dtests=disabled && meson compile -C build && meson install -C build
-          ln -sf pkgconf "$PREFIX/bin/pkg-config"
+          cd pkgconf-2.3.0 && meson setup build --prefix="$TOOLS" --libdir=lib --buildtype=release -Dtests=disabled && meson compile -C build && meson install -C build
+          ln -sf pkgconf "$TOOLS/bin/pkg-config"
           echo "::endgroup::"
 
           echo "::group::dav1d 1.5.1"
@@ -435,10 +436,11 @@ jobs:
       - name: Build lightweight OpenGL-only libplacebo (darwin-x64)
         run: |
           set -euo pipefail
+          TOOLS="$RUNNER_TEMP/tools"
           PREFIX="$RUNNER_TEMP/media-prefix"
           SRC="$RUNNER_TEMP/src"
           VENV="$RUNNER_TEMP/pl-venv"
-          export PATH="$PREFIX/bin:$VENV/bin:$PATH"
+          export PATH="$TOOLS/bin:$PREFIX/bin:$VENV/bin:$PATH"
           export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch v7.349.0 \
             https://github.com/haasn/libplacebo.git "$SRC/libplacebo"
@@ -461,12 +463,48 @@ jobs:
           "$VENV/bin/meson" compile -C build
           "$VENV/bin/meson" install -C build
 
+          "$VENV/bin/python3" - "$PREFIX/lib/pkgconfig" <<'PY'
+          import glob, os, sys
+          pc_dir = sys.argv[1]
+          for path in sorted(glob.glob(os.path.join(pc_dir, "*.pc"))):
+              with open(path, "r", encoding="utf-8") as f:
+                  lines = f.readlines()
+              out, req, req_priv, libs, libs_priv = [], [], [], [], []
+              for line in lines:
+                  if line.startswith("Requires:"):
+                      req.append(line.split(":", 1)[1].strip())
+                  elif line.startswith("Requires.private:"):
+                      req_priv.append(line.split(":", 1)[1].strip())
+                  elif line.startswith("Libs:"):
+                      libs.append(line.split(":", 1)[1].strip())
+                  elif line.startswith("Libs.private:"):
+                      libs_priv.append(line.split(":", 1)[1].strip())
+                  else:
+                      out.append(line)
+              merged_req = ", ".join(x for x in (req + req_priv) if x)
+              merged_libs = " ".join(x for x in (libs + libs_priv) if x)
+              if merged_req:
+                  out.append(f"Requires: {merged_req}\n")
+              if merged_libs:
+                  out.append(f"Libs: {merged_libs}\n")
+              with open(path, "w", encoding="utf-8") as f:
+                  f.writelines(out)
+          PY
+          for pkg in dav1d opus zimg freetype2 fribidi harfbuzz libass libplacebo; do
+            echo "$pkg => $(pkg-config --cflags --libs "$pkg")"
+          done
+          pkg-config --cflags libass zimg libplacebo | grep -q -- "-I${PREFIX}/include"
+          pkg-config --libs libass zimg libplacebo | grep -q -- "-L${PREFIX}/lib"
+          pkg-config --libs libass | grep -q -- "-lharfbuzz"
+          pkg-config --libs zimg | grep -q -- "-lc++"
+
       - name: Build shared LGPL FFmpeg + ffprobe (darwin-x64)
         run: |
           set -euo pipefail
+          TOOLS="$RUNNER_TEMP/tools"
           PREFIX="$RUNNER_TEMP/media-prefix"
           SRC="$RUNNER_TEMP/src"
-          export PATH="$PREFIX/bin:$PATH"
+          export PATH="$TOOLS/bin:$PREFIX/bin:$PATH"
           export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
           mkdir -p "$PREFIX" "$SRC"
           cd "$SRC"
@@ -498,11 +536,15 @@ jobs:
       - name: Build LGPL libmpv against shared FFmpeg (darwin-x64)
         run: |
           set -euo pipefail
+          TOOLS="$RUNNER_TEMP/tools"
           PREFIX="$RUNNER_TEMP/media-prefix"
           SRC="$RUNNER_TEMP/src"
           VENV="$RUNNER_TEMP/pl-venv"
-          export PATH="$PREFIX/bin:$VENV/bin:$PATH"
+          export PATH="$TOOLS/bin:$PREFIX/bin:$VENV/bin:$PATH"
           export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
+          echo "libavcodec => $(pkg-config --cflags --libs libavcodec)"
+          pkg-config --cflags libavcodec | grep -q -- "-I${PREFIX}/include"
+          pkg-config --libs libavcodec | grep -q -- "-L${PREFIX}/lib"
           cd "$SRC"
           curl --retry 5 --retry-all-errors --retry-delay 3 -fsSL "https://github.com/mpv-player/mpv/archive/refs/tags/v${MPV_VER}.tar.gz" -o mpv.tar.gz
           tar -xf mpv.tar.gz
@@ -559,7 +601,7 @@ jobs:
             fi
             if [ -n "$BREW_PREFIX" ] && [ -d "$BREW_PREFIX/opt" ]; then
               local found
-              found="$(find "$BREW_PREFIX/opt" -maxdepth 3 -name "$base" 2>/dev/null | head -n 1 || true)"
+              found="$(find -L "$BREW_PREFIX/opt" -maxdepth 3 -name "$base" 2>/dev/null | head -n 1 || true)"
               if [ -n "$found" ] && [ -f "$found" ]; then
                 echo "$found"
                 return 0
