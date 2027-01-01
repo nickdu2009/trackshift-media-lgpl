@@ -31,12 +31,13 @@ jobs:
       FILE_ARCH: arm64
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
       FFMPEG_VER: ${{ github.event.inputs.ffmpeg_version || '7.1.1' }}
       MPV_VER: ${{ github.event.inputs.mpv_version || '0.40.0' }}
     steps:
       - name: Install build tools and permissive/LGPL dependencies
         run: |
-          brew install nasm pkg-config meson ninja dav1d lame opus zimg freetype fribidi harfbuzz libass
+          brew install --quiet nasm pkg-config dav1d lame opus zimg freetype fribidi harfbuzz libass
 
       - name: Build lightweight OpenGL-only libplacebo (darwin-arm64)
         run: |
@@ -73,6 +74,7 @@ jobs:
           set -euo pipefail
           PREFIX="$RUNNER_TEMP/media-prefix"
           SRC="$RUNNER_TEMP/src"
+          BREW_PREFIX="$(brew --prefix)"
           mkdir -p "$PREFIX" "$SRC"
           cd "$SRC"
           curl -fsSL "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VER}.tar.xz" -o ffmpeg.tar.xz
@@ -97,7 +99,8 @@ jobs:
             --disable-librubberband \
             --disable-libopenh264 \
             --install-name-dir='@rpath' \
-            --extra-ldflags="-Wl,-rpath,@loader_path/../lib"
+            --extra-cflags="-I${BREW_PREFIX}/include" \
+            --extra-ldflags="-L${BREW_PREFIX}/lib -Wl,-rpath,@loader_path/../lib"
           make -j"$(sysctl -n hw.ncpu)"
           make install
 
@@ -106,13 +109,15 @@ jobs:
           set -euo pipefail
           PREFIX="$RUNNER_TEMP/media-prefix"
           SRC="$RUNNER_TEMP/src"
+          VENV="$RUNNER_TEMP/pl-venv"
           cd "$SRC"
           curl -fsSL "https://github.com/mpv-player/mpv/archive/refs/tags/v${MPV_VER}.tar.gz" -o mpv.tar.gz
           tar -xf mpv.tar.gz
           cd "mpv-${MPV_VER}"
           export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
-          meson setup build \
+          "$VENV/bin/meson" setup build \
             --prefix="$PREFIX" \
+            --libdir=lib \
             --buildtype=release \
             -Dgpl=false \
             -Dlibmpv=true \
@@ -125,12 +130,11 @@ jobs:
             -Dvapoursynth=disabled \
             -Duchardet=disabled \
             -Dzimg=enabled \
-            -Dlibplacebo=enabled \
             -Dmacos-cocoa-cb=disabled \
             -Dmacos-media-player=disabled \
             -Dswift-build=disabled
-          meson compile -C build
-          meson install -C build
+          "$VENV/bin/meson" compile -C build
+          "$VENV/bin/meson" install -C build
 
       - name: Relocate shared dylibs, rewrite @loader_path, and sign inside-out (darwin-arm64)
         run: |
@@ -309,12 +313,13 @@ jobs:
       FILE_ARCH: x86_64
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
       FFMPEG_VER: ${{ github.event.inputs.ffmpeg_version || '7.1.1' }}
       MPV_VER: ${{ github.event.inputs.mpv_version || '0.40.0' }}
     steps:
       - name: Install build tools and permissive/LGPL dependencies
         run: |
-          brew install nasm pkg-config meson ninja dav1d lame opus zimg freetype fribidi harfbuzz libass
+          brew install --quiet nasm pkg-config dav1d lame opus zimg freetype fribidi harfbuzz libass
 
       - name: Build lightweight OpenGL-only libplacebo (darwin-x64)
         run: |
@@ -351,6 +356,7 @@ jobs:
           set -euo pipefail
           PREFIX="$RUNNER_TEMP/media-prefix"
           SRC="$RUNNER_TEMP/src"
+          BREW_PREFIX="$(brew --prefix)"
           mkdir -p "$PREFIX" "$SRC"
           cd "$SRC"
           curl -fsSL "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VER}.tar.xz" -o ffmpeg.tar.xz
@@ -375,7 +381,8 @@ jobs:
             --disable-librubberband \
             --disable-libopenh264 \
             --install-name-dir='@rpath' \
-            --extra-ldflags="-Wl,-rpath,@loader_path/../lib"
+            --extra-cflags="-I${BREW_PREFIX}/include" \
+            --extra-ldflags="-L${BREW_PREFIX}/lib -Wl,-rpath,@loader_path/../lib"
           make -j"$(sysctl -n hw.ncpu)"
           make install
 
@@ -384,13 +391,15 @@ jobs:
           set -euo pipefail
           PREFIX="$RUNNER_TEMP/media-prefix"
           SRC="$RUNNER_TEMP/src"
+          VENV="$RUNNER_TEMP/pl-venv"
           cd "$SRC"
           curl -fsSL "https://github.com/mpv-player/mpv/archive/refs/tags/v${MPV_VER}.tar.gz" -o mpv.tar.gz
           tar -xf mpv.tar.gz
           cd "mpv-${MPV_VER}"
           export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
-          meson setup build \
+          "$VENV/bin/meson" setup build \
             --prefix="$PREFIX" \
+            --libdir=lib \
             --buildtype=release \
             -Dgpl=false \
             -Dlibmpv=true \
@@ -403,12 +412,11 @@ jobs:
             -Dvapoursynth=disabled \
             -Duchardet=disabled \
             -Dzimg=enabled \
-            -Dlibplacebo=enabled \
             -Dmacos-cocoa-cb=disabled \
             -Dmacos-media-player=disabled \
             -Dswift-build=disabled
-          meson compile -C build
-          meson install -C build
+          "$VENV/bin/meson" compile -C build
+          "$VENV/bin/meson" install -C build
 
       - name: Relocate shared dylibs, rewrite @loader_path, and sign inside-out (darwin-x64)
         run: |
@@ -660,6 +668,7 @@ jobs:
           export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
           meson setup build \
             --prefix="$PREFIX" \
+            --libdir=lib \
             --buildtype=release \
             -Dgpl=false \
             -Dlibmpv=true \
@@ -672,9 +681,8 @@ jobs:
             -Dvapoursynth=disabled \
             -Duchardet=disabled \
             -Dzimg=enabled \
-            -Dlibplacebo=enabled \
             -Dd3d11=enabled \
-            -Degl-angle=enabled
+            -Degl-angle=auto
           meson compile -C build
           meson install -C build
 
