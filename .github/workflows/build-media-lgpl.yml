@@ -94,10 +94,6 @@ jobs:
             --enable-libzimg \
             --enable-videotoolbox \
             --enable-audiotoolbox \
-            --disable-libx264 \
-            --disable-libx265 \
-            --disable-librubberband \
-            --disable-libopenh264 \
             --install-name-dir='@rpath' \
             --extra-cflags="-I${BREW_PREFIX}/include" \
             --extra-ldflags="-L${BREW_PREFIX}/lib -Wl,-rpath,@loader_path/../lib"
@@ -132,7 +128,7 @@ jobs:
             -Dzimg=enabled \
             -Dmacos-cocoa-cb=disabled \
             -Dmacos-media-player=disabled \
-            -Dswift-build=disabled
+            -Dswift-build=enabled
           "$VENV/bin/meson" compile -C build
           "$VENV/bin/meson" install -C build
 
@@ -245,9 +241,15 @@ jobs:
           VER="$("$STAGE/bin/ffmpeg" -version)"
           ENC="$("$STAGE/bin/ffmpeg" -hide_banner -encoders)"
           DEPS="$(otool -L "$STAGE/lib/libmpv.2.dylib" "$STAGE/bin/ffmpeg" "$STAGE/bin/ffprobe")"
-          for bad in "--enable-gpl" "--enable-nonfree" "libx264" "libx265" "librubberband" "libdvdcss" "libopenh264"; do
-            if echo "$VER"$'\n'"$ENC"$'\n'"$DEPS" | grep -qi -- "$bad"; then
-              echo "ERROR: forbidden GPL/patent token detected: $bad"
+          for bad in "--enable-gpl" "--enable-nonfree" "--enable-libx264" "--enable-libx265" "--enable-librubberband" "--enable-libopenh264"; do
+            if echo "$VER" | grep -qi -- "$bad"; then
+              echo "ERROR: forbidden configure flag detected in ffmpeg -version: $bad"
+              exit 1
+            fi
+          done
+          for bad in "libx264" "libx265" "librubberband" "libdvdcss" "libopenh264"; do
+            if echo "$ENC"$'\n'"$DEPS" | grep -qi -- "$bad"; then
+              echo "ERROR: forbidden GPL/patent component detected: $bad"
               exit 1
             fi
           done
@@ -317,9 +319,73 @@ jobs:
       FFMPEG_VER: ${{ github.event.inputs.ffmpeg_version || '7.1.1' }}
       MPV_VER: ${{ github.event.inputs.mpv_version || '0.40.0' }}
     steps:
-      - name: Install build tools and permissive/LGPL dependencies
+      - name: Build zero-Homebrew static LGPL deps (darwin-x64)
         run: |
-          brew install --quiet nasm pkg-config dav1d lame opus zimg freetype fribidi harfbuzz libass
+          set -euo pipefail
+          PREFIX="$RUNNER_TEMP/media-prefix"
+          SRC="$RUNNER_TEMP/src"
+          VENV="$RUNNER_TEMP/pl-venv"
+          NCPU="$(sysctl -n hw.ncpu)"
+          mkdir -p "$PREFIX/bin" "$PREFIX/lib/pkgconfig" "$SRC"
+          python3 -m venv "$VENV"
+          "$VENV/bin/pip" install --quiet meson ninja jinja2
+          if ! command -v autoreconf >/dev/null 2>&1; then
+            brew install --quiet autoconf automake libtool
+          fi
+          export PATH="$PREFIX/bin:$VENV/bin:$PATH"
+          export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
+
+          echo "::group::nasm 2.16.03"
+          cd "$SRC" && curl -fsSL "https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/nasm-2.16.03.tar.xz" -o nasm.tar.xz && tar -xf nasm.tar.xz
+          cd nasm-2.16.03 && ./configure --prefix="$PREFIX" && make -j"$NCPU" && make install
+          echo "::endgroup::"
+
+          echo "::group::pkgconf 2.3.0"
+          cd "$SRC" && curl -fsSL "https://distfiles.dereferenced.org/pkgconf/pkgconf-2.3.0.tar.xz" -o pkgconf.tar.xz && tar -xf pkgconf.tar.xz
+          cd pkgconf-2.3.0 && meson setup build --prefix="$PREFIX" --libdir=lib --buildtype=release -Dtests=disabled && meson compile -C build && meson install -C build
+          ln -sf pkgconf "$PREFIX/bin/pkg-config"
+          echo "::endgroup::"
+
+          echo "::group::dav1d 1.5.1"
+          cd "$SRC" && curl -fsSL "https://code.videolan.org/videolan/dav1d/-/archive/1.5.1/dav1d-1.5.1.tar.bz2" -o dav1d.tar.bz2 && tar -xf dav1d.tar.bz2
+          cd dav1d-1.5.1 && meson setup build --prefix="$PREFIX" --libdir=lib --buildtype=release -Ddefault_library=static -Denable_tools=false -Denable_tests=false -Denable_examples=false && meson compile -C build && meson install -C build
+          echo "::endgroup::"
+
+          echo "::group::lame 3.100"
+          cd "$SRC" && curl -fsSL "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz" -o lame.tar.gz && tar -xf lame.tar.gz
+          cd lame-3.100 && sed -i '' '/lame_init_old/d' include/libmp3lame.sym
+          ./configure --prefix="$PREFIX" --enable-static --disable-shared --disable-frontend && make -j"$NCPU" && make install
+          echo "::endgroup::"
+
+          echo "::group::opus 1.5.2"
+          cd "$SRC" && curl -fsSL "https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz" -o opus.tar.gz && tar -xf opus.tar.gz
+          cd opus-1.5.2 && meson setup build --prefix="$PREFIX" --libdir=lib --buildtype=release -Ddefault_library=static -Dtests=disabled -Ddocs=disabled -Dextra-programs=disabled && meson compile -C build && meson install -C build
+          echo "::endgroup::"
+
+          echo "::group::zimg 3.0.5"
+          cd "$SRC" && curl -fsSL "https://github.com/sekrit-twc/zimg/archive/refs/tags/release-3.0.5.tar.gz" -o zimg.tar.gz && tar -xf zimg.tar.gz
+          cd zimg-release-3.0.5 && ./autogen.sh && ./configure --prefix="$PREFIX" --enable-static --disable-shared && make -j"$NCPU" && make install
+          echo "::endgroup::"
+
+          echo "::group::freetype 2.13.3"
+          cd "$SRC" && curl -fsSL "https://download.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.xz" -o freetype.tar.xz && tar -xf freetype.tar.xz
+          cd freetype-2.13.3 && meson setup build --prefix="$PREFIX" --libdir=lib --buildtype=release -Ddefault_library=static -Dzlib=system -Dbzip2=disabled -Dpng=disabled -Dbrotli=disabled -Dharfbuzz=disabled -Dtests=disabled && meson compile -C build && meson install -C build
+          echo "::endgroup::"
+
+          echo "::group::fribidi 1.0.16"
+          cd "$SRC" && curl -fsSL "https://github.com/fribidi/fribidi/releases/download/v1.0.16/fribidi-1.0.16.tar.xz" -o fribidi.tar.xz && tar -xf fribidi.tar.xz
+          cd fribidi-1.0.16 && meson setup build --prefix="$PREFIX" --libdir=lib --buildtype=release -Ddefault_library=static -Ddocs=false -Dtests=false -Dbin=false && meson compile -C build && meson install -C build
+          echo "::endgroup::"
+
+          echo "::group::harfbuzz 10.2.0"
+          cd "$SRC" && curl -fsSL "https://github.com/harfbuzz/harfbuzz/releases/download/10.2.0/harfbuzz-10.2.0.tar.xz" -o harfbuzz.tar.xz && tar -xf harfbuzz.tar.xz
+          cd harfbuzz-10.2.0 && meson setup build --prefix="$PREFIX" --libdir=lib --buildtype=release -Ddefault_library=static -Dglib=disabled -Dgobject=disabled -Dcairo=disabled -Dicu=disabled -Dgraphite=disabled -Dtests=disabled -Ddocs=disabled -Dutilities=disabled && meson compile -C build && meson install -C build
+          echo "::endgroup::"
+
+          echo "::group::libass 0.17.3"
+          cd "$SRC" && curl -fsSL "https://github.com/libass/libass/releases/download/0.17.3/libass-0.17.3.tar.xz" -o libass.tar.xz && tar -xf libass.tar.xz
+          cd libass-0.17.3 && ./configure --prefix="$PREFIX" --enable-static --disable-shared --disable-fontconfig --enable-coretext --disable-require-system-font-provider --disable-libunibreak && make -j"$NCPU" && make install
+          echo "::endgroup::"
 
       - name: Build lightweight OpenGL-only libplacebo (darwin-x64)
         run: |
@@ -327,9 +393,8 @@ jobs:
           PREFIX="$RUNNER_TEMP/media-prefix"
           SRC="$RUNNER_TEMP/src"
           VENV="$RUNNER_TEMP/pl-venv"
-          mkdir -p "$PREFIX" "$SRC"
-          python3 -m venv "$VENV"
-          "$VENV/bin/pip" install --quiet meson ninja jinja2
+          export PATH="$PREFIX/bin:$VENV/bin:$PATH"
+          export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch v7.349.0 \
             https://github.com/haasn/libplacebo.git "$SRC/libplacebo"
           cd "$SRC/libplacebo"
@@ -356,7 +421,8 @@ jobs:
           set -euo pipefail
           PREFIX="$RUNNER_TEMP/media-prefix"
           SRC="$RUNNER_TEMP/src"
-          BREW_PREFIX="$(brew --prefix)"
+          export PATH="$PREFIX/bin:$PATH"
+          export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
           mkdir -p "$PREFIX" "$SRC"
           cd "$SRC"
           curl -fsSL "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VER}.tar.xz" -o ffmpeg.tar.xz
@@ -376,13 +442,9 @@ jobs:
             --enable-libzimg \
             --enable-videotoolbox \
             --enable-audiotoolbox \
-            --disable-libx264 \
-            --disable-libx265 \
-            --disable-librubberband \
-            --disable-libopenh264 \
             --install-name-dir='@rpath' \
-            --extra-cflags="-I${BREW_PREFIX}/include" \
-            --extra-ldflags="-L${BREW_PREFIX}/lib -Wl,-rpath,@loader_path/../lib"
+            --extra-cflags="-I${PREFIX}/include" \
+            --extra-ldflags="-L${PREFIX}/lib -Wl,-rpath,@loader_path/../lib"
           make -j"$(sysctl -n hw.ncpu)"
           make install
 
@@ -392,11 +454,12 @@ jobs:
           PREFIX="$RUNNER_TEMP/media-prefix"
           SRC="$RUNNER_TEMP/src"
           VENV="$RUNNER_TEMP/pl-venv"
+          export PATH="$PREFIX/bin:$VENV/bin:$PATH"
+          export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
           cd "$SRC"
           curl -fsSL "https://github.com/mpv-player/mpv/archive/refs/tags/v${MPV_VER}.tar.gz" -o mpv.tar.gz
           tar -xf mpv.tar.gz
           cd "mpv-${MPV_VER}"
-          export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
           "$VENV/bin/meson" setup build \
             --prefix="$PREFIX" \
             --libdir=lib \
@@ -414,7 +477,7 @@ jobs:
             -Dzimg=enabled \
             -Dmacos-cocoa-cb=disabled \
             -Dmacos-media-player=disabled \
-            -Dswift-build=disabled
+            -Dswift-build=enabled
           "$VENV/bin/meson" compile -C build
           "$VENV/bin/meson" install -C build
 
@@ -518,9 +581,15 @@ jobs:
           VER="$("$STAGE/bin/ffmpeg" -version)"
           ENC="$("$STAGE/bin/ffmpeg" -hide_banner -encoders)"
           DEPS="$(otool -L "$STAGE/lib/libmpv.2.dylib" "$STAGE/bin/ffmpeg" "$STAGE/bin/ffprobe")"
-          for bad in "--enable-gpl" "--enable-nonfree" "libx264" "libx265" "librubberband" "libdvdcss" "libopenh264"; do
-            if echo "$VER"$'\n'"$ENC"$'\n'"$DEPS" | grep -qi -- "$bad"; then
-              echo "ERROR: forbidden GPL/patent token detected: $bad"
+          for bad in "--enable-gpl" "--enable-nonfree" "--enable-libx264" "--enable-libx265" "--enable-librubberband" "--enable-libopenh264"; do
+            if echo "$VER" | grep -qi -- "$bad"; then
+              echo "ERROR: forbidden configure flag detected in ffmpeg -version: $bad"
+              exit 1
+            fi
+          done
+          for bad in "libx264" "libx265" "librubberband" "libdvdcss" "libopenh264"; do
+            if echo "$ENC"$'\n'"$DEPS" | grep -qi -- "$bad"; then
+              echo "ERROR: forbidden GPL/patent component detected: $bad"
               exit 1
             fi
           done
@@ -648,11 +717,7 @@ jobs:
             --enable-amf \
             --enable-libvpl \
             --enable-d3d11va \
-            --enable-dxva2 \
-            --disable-libx264 \
-            --disable-libx265 \
-            --disable-librubberband \
-            --disable-libopenh264
+            --enable-dxva2
           make -j"$(nproc)"
           make install
 
@@ -717,9 +782,15 @@ jobs:
           VER="$("$STAGE/bin/ffmpeg.exe" -version)"
           ENC="$("$STAGE/bin/ffmpeg.exe" -hide_banner -encoders)"
           DLLS="$(ls -1 "$STAGE/lib")"
-          for bad in "--enable-gpl" "--enable-nonfree" "libx264" "libx265" "librubberband" "libdvdcss" "libopenh264"; do
-            if echo "$VER"$'\n'"$ENC"$'\n'"$DLLS" | grep -qi -- "$bad"; then
-              echo "ERROR: forbidden GPL/patent token detected: $bad"
+          for bad in "--enable-gpl" "--enable-nonfree" "--enable-libx264" "--enable-libx265" "--enable-librubberband" "--enable-libopenh264"; do
+            if echo "$VER" | grep -qi -- "$bad"; then
+              echo "ERROR: forbidden configure flag detected in ffmpeg -version: $bad"
+              exit 1
+            fi
+          done
+          for bad in "libx264" "libx265" "librubberband" "libdvdcss" "libopenh264"; do
+            if echo "$ENC"$'\n'"$DLLS" | grep -qi -- "$bad"; then
+              echo "ERROR: forbidden GPL/patent component detected: $bad"
               exit 1
             fi
           done
