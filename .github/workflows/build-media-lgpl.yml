@@ -282,13 +282,13 @@ jobs:
           ENC="$("$STAGE/bin/ffmpeg" -hide_banner -encoders)"
           DEPS="$(otool -L "$STAGE/lib/libmpv.2.dylib" "$STAGE/bin/ffmpeg" "$STAGE/bin/ffprobe")"
           for bad in "--enable-gpl" "--enable-nonfree" "--enable-libx264" "--enable-libx265" "--enable-librubberband" "--enable-libopenh264"; do
-            if echo "$VER" | grep -qi -- "$bad"; then
+            if grep -qi -- "$bad" <<<"$VER"; then
               echo "ERROR: forbidden configure flag detected in ffmpeg -version: $bad"
               exit 1
             fi
           done
           for bad in "libx264" "libx265" "librubberband" "libdvdcss" "libopenh264"; do
-            if echo "$ENC"$'\n'"$DEPS" | grep -qi -- "$bad"; then
+            if grep -qi -- "$bad" <<<"$ENC"$'\n'"$DEPS"; then
               echo "ERROR: forbidden GPL/patent component detected: $bad"
               exit 1
             fi
@@ -297,10 +297,10 @@ jobs:
           # Verify required filters & encoders
           FILTERS="$("$STAGE/bin/ffmpeg" -hide_banner -filters)"
           for f in adelay amix atempo sidechaincompress loudnorm silencedetect ebur128 highpass lowpass acompressor zscale tonemap; do
-            echo "$FILTERS" | grep -qE "[[:space:]]${f}[[:space:]]" || { echo "Missing filter: $f"; exit 1; }
+            grep -qE "[[:space:]]${f}[[:space:]]" <<<"$FILTERS" || { echo "Missing filter: $f"; exit 1; }
           done
           for e in aac flac libmp3lame h264_videotoolbox; do
-            echo "$ENC" | grep -qE "[[:space:]]${e}[[:space:]]" || { echo "Missing encoder: $e"; exit 1; }
+            grep -qE "[[:space:]]${e}[[:space:]]" <<<"$ENC" || { echo "Missing encoder: $e"; exit 1; }
           done
 
           # C dlopen smoke test for libmpv + -Dgpl=false audio speed filters
@@ -667,13 +667,13 @@ jobs:
           ENC="$("$STAGE/bin/ffmpeg" -hide_banner -encoders)"
           DEPS="$(otool -L "$STAGE/lib/libmpv.2.dylib" "$STAGE/bin/ffmpeg" "$STAGE/bin/ffprobe")"
           for bad in "--enable-gpl" "--enable-nonfree" "--enable-libx264" "--enable-libx265" "--enable-librubberband" "--enable-libopenh264"; do
-            if echo "$VER" | grep -qi -- "$bad"; then
+            if grep -qi -- "$bad" <<<"$VER"; then
               echo "ERROR: forbidden configure flag detected in ffmpeg -version: $bad"
               exit 1
             fi
           done
           for bad in "libx264" "libx265" "librubberband" "libdvdcss" "libopenh264"; do
-            if echo "$ENC"$'\n'"$DEPS" | grep -qi -- "$bad"; then
+            if grep -qi -- "$bad" <<<"$ENC"$'\n'"$DEPS"; then
               echo "ERROR: forbidden GPL/patent component detected: $bad"
               exit 1
             fi
@@ -681,10 +681,10 @@ jobs:
 
           FILTERS="$("$STAGE/bin/ffmpeg" -hide_banner -filters)"
           for f in adelay amix atempo sidechaincompress loudnorm silencedetect ebur128 highpass lowpass acompressor zscale tonemap; do
-            echo "$FILTERS" | grep -qE "[[:space:]]${f}[[:space:]]" || { echo "Missing filter: $f"; exit 1; }
+            grep -qE "[[:space:]]${f}[[:space:]]" <<<"$FILTERS" || { echo "Missing filter: $f"; exit 1; }
           done
           for e in aac flac libmp3lame h264_videotoolbox; do
-            echo "$ENC" | grep -qE "[[:space:]]${e}[[:space:]]" || { echo "Missing encoder: $e"; exit 1; }
+            grep -qE "[[:space:]]${e}[[:space:]]" <<<"$ENC" || { echo "Missing encoder: $e"; exit 1; }
           done
 
           cat <<'EOF' > "$RUNNER_TEMP/mpv_smoke.c"
@@ -868,13 +868,13 @@ jobs:
           ENC="$("$STAGE/bin/ffmpeg.exe" -hide_banner -encoders)"
           DLLS="$(ls -1 "$STAGE/lib")"
           for bad in "--enable-gpl" "--enable-nonfree" "--enable-libx264" "--enable-libx265" "--enable-librubberband" "--enable-libopenh264"; do
-            if echo "$VER" | grep -qi -- "$bad"; then
+            if grep -qi -- "$bad" <<<"$VER"; then
               echo "ERROR: forbidden configure flag detected in ffmpeg -version: $bad"
               exit 1
             fi
           done
           for bad in "libx264" "libx265" "librubberband" "libdvdcss" "libopenh264"; do
-            if echo "$ENC"$'\n'"$DLLS" | grep -qi -- "$bad"; then
+            if grep -qi -- "$bad" <<<"$ENC"$'\n'"$DLLS"; then
               echo "ERROR: forbidden GPL/patent component detected: $bad"
               exit 1
             fi
@@ -882,10 +882,10 @@ jobs:
 
           FILTERS="$("$STAGE/bin/ffmpeg.exe" -hide_banner -filters)"
           for f in adelay amix atempo sidechaincompress loudnorm silencedetect ebur128 highpass lowpass acompressor zscale tonemap; do
-            echo "$FILTERS" | grep -qE "[[:space:]]${f}[[:space:]]" || { echo "Missing filter: $f"; exit 1; }
+            grep -qE "[[:space:]]${f}[[:space:]]" <<<"$FILTERS" || { echo "Missing filter: $f"; exit 1; }
           done
           for e in aac flac libmp3lame h264_mf h264_nvenc h264_qsv h264_amf; do
-            echo "$ENC" | grep -qE "[[:space:]]${e}[[:space:]]" || { echo "Missing encoder: $e"; exit 1; }
+            grep -qE "[[:space:]]${e}[[:space:]]" <<<"$ENC" || { echo "Missing encoder: $e"; exit 1; }
           done
 
           # Windows LoadLibraryA smoke test for libmpv-2.dll + -Dgpl=false audio speed filters
