@@ -29,12 +29,44 @@ jobs:
     env:
       ARCH: arm64
       FILE_ARCH: arm64
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
       FFMPEG_VER: ${{ github.event.inputs.ffmpeg_version || '7.1.1' }}
       MPV_VER: ${{ github.event.inputs.mpv_version || '0.40.0' }}
     steps:
       - name: Install build tools and permissive/LGPL dependencies
         run: |
-          brew install nasm pkg-config meson ninja cmake dav1d lame opus zimg freetype fribidi harfbuzz libass libplacebo shaderc
+          brew install nasm pkg-config meson ninja dav1d lame opus zimg freetype fribidi harfbuzz libass
+
+      - name: Build lightweight OpenGL-only libplacebo (darwin-arm64)
+        run: |
+          set -euo pipefail
+          PREFIX="$RUNNER_TEMP/media-prefix"
+          SRC="$RUNNER_TEMP/src"
+          VENV="$RUNNER_TEMP/pl-venv"
+          mkdir -p "$PREFIX" "$SRC"
+          python3 -m venv "$VENV"
+          "$VENV/bin/pip" install --quiet meson ninja jinja2
+          git clone --depth 1 --recurse-submodules --shallow-submodules --branch v7.349.0 \
+            https://github.com/haasn/libplacebo.git "$SRC/libplacebo"
+          cd "$SRC/libplacebo"
+          "$VENV/bin/meson" setup build \
+            --prefix="$PREFIX" \
+            --libdir=lib \
+            --buildtype=release \
+            -Ddefault_library=static \
+            -Dopengl=enabled \
+            -Dvulkan=disabled \
+            -Dshaderc=disabled \
+            -Dglslang=disabled \
+            -Dd3d11=disabled \
+            -Dlcms=disabled \
+            -Dxxhash=disabled \
+            -Dlibdovi=disabled \
+            -Ddemos=false \
+            -Dtests=false
+          "$VENV/bin/meson" compile -C build
+          "$VENV/bin/meson" install -C build
 
       - name: Build shared LGPL FFmpeg + ffprobe (darwin-arm64)
         run: |
@@ -64,7 +96,6 @@ jobs:
             --disable-libx265 \
             --disable-librubberband \
             --disable-libopenh264 \
-            --disable-libdvdcss \
             --install-name-dir='@rpath' \
             --extra-ldflags="-Wl,-rpath,@loader_path/../lib"
           make -j"$(sysctl -n hw.ncpu)"
@@ -276,12 +307,44 @@ jobs:
     env:
       ARCH: x64
       FILE_ARCH: x86_64
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
       FFMPEG_VER: ${{ github.event.inputs.ffmpeg_version || '7.1.1' }}
       MPV_VER: ${{ github.event.inputs.mpv_version || '0.40.0' }}
     steps:
       - name: Install build tools and permissive/LGPL dependencies
         run: |
-          brew install nasm pkg-config meson ninja cmake dav1d lame opus zimg freetype fribidi harfbuzz libass libplacebo shaderc
+          brew install nasm pkg-config meson ninja dav1d lame opus zimg freetype fribidi harfbuzz libass
+
+      - name: Build lightweight OpenGL-only libplacebo (darwin-x64)
+        run: |
+          set -euo pipefail
+          PREFIX="$RUNNER_TEMP/media-prefix"
+          SRC="$RUNNER_TEMP/src"
+          VENV="$RUNNER_TEMP/pl-venv"
+          mkdir -p "$PREFIX" "$SRC"
+          python3 -m venv "$VENV"
+          "$VENV/bin/pip" install --quiet meson ninja jinja2
+          git clone --depth 1 --recurse-submodules --shallow-submodules --branch v7.349.0 \
+            https://github.com/haasn/libplacebo.git "$SRC/libplacebo"
+          cd "$SRC/libplacebo"
+          "$VENV/bin/meson" setup build \
+            --prefix="$PREFIX" \
+            --libdir=lib \
+            --buildtype=release \
+            -Ddefault_library=static \
+            -Dopengl=enabled \
+            -Dvulkan=disabled \
+            -Dshaderc=disabled \
+            -Dglslang=disabled \
+            -Dd3d11=disabled \
+            -Dlcms=disabled \
+            -Dxxhash=disabled \
+            -Dlibdovi=disabled \
+            -Ddemos=false \
+            -Dtests=false
+          "$VENV/bin/meson" compile -C build
+          "$VENV/bin/meson" install -C build
 
       - name: Build shared LGPL FFmpeg + ffprobe (darwin-x64)
         run: |
@@ -311,7 +374,6 @@ jobs:
             --disable-libx265 \
             --disable-librubberband \
             --disable-libopenh264 \
-            --disable-libdvdcss \
             --install-name-dir='@rpath' \
             --extra-ldflags="-Wl,-rpath,@loader_path/../lib"
           make -j"$(sysctl -n hw.ncpu)"
@@ -513,37 +575,43 @@ jobs:
       FFMPEG_VER: ${{ github.event.inputs.ffmpeg_version || '7.1.1' }}
       MPV_VER: ${{ github.event.inputs.mpv_version || '0.40.0' }}
     steps:
-      - name: Setup MSYS2 MINGW64 environment
+      - name: Setup MSYS2 UCRT64 environment
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
-            base-devel
+            make
+            diffutils
+            file
             curl
             tar
             xz
             zip
             unzip
-            mingw-w64-x86_64-toolchain
-            mingw-w64-x86_64-nasm
-            mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-meson
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-dav1d
-            mingw-w64-x86_64-lame
-            mingw-w64-x86_64-opus
-            mingw-w64-x86_64-zimg
-            mingw-w64-x86_64-freetype
-            mingw-w64-x86_64-fribidi
-            mingw-w64-x86_64-harfbuzz
-            mingw-w64-x86_64-libass
-            mingw-w64-x86_64-libplacebo
-            mingw-w64-x86_64-shaderc
-            mingw-w64-x86_64-amf-headers
-            mingw-w64-x86_64-ffnvcodec-headers
-            mingw-w64-x86_64-libvpl
-            mingw-w64-x86_64-ntldd
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-crt
+            mingw-w64-ucrt-x86_64-headers
+            mingw-w64-ucrt-x86_64-winpthreads
+            mingw-w64-ucrt-x86_64-nasm
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-meson
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-dav1d
+            mingw-w64-ucrt-x86_64-lame
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-zimg
+            mingw-w64-ucrt-x86_64-freetype
+            mingw-w64-ucrt-x86_64-fribidi
+            mingw-w64-ucrt-x86_64-harfbuzz
+            mingw-w64-ucrt-x86_64-libass
+            mingw-w64-ucrt-x86_64-libplacebo
+            mingw-w64-ucrt-x86_64-shaderc
+            mingw-w64-ucrt-x86_64-amf-headers
+            mingw-w64-ucrt-x86_64-ffnvcodec-headers
+            mingw-w64-ucrt-x86_64-libvpl
+            mingw-w64-ucrt-x86_64-ntldd
 
       - name: Build shared LGPL FFmpeg + ffprobe (win32-x64)
         run: |
@@ -576,8 +644,7 @@ jobs:
             --disable-libx264 \
             --disable-libx265 \
             --disable-librubberband \
-            --disable-libopenh264 \
-            --disable-libdvdcss
+            --disable-libopenh264
           make -j"$(nproc)"
           make install
 
