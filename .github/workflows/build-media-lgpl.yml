@@ -404,7 +404,7 @@ jobs:
 
           echo "::group::zimg 3.0.5"
           cd "$SRC" && curl --retry 5 --retry-all-errors --retry-delay 3 -fsSL "https://github.com/sekrit-twc/zimg/archive/refs/tags/release-3.0.5.tar.gz" -o zimg.tar.gz && tar -xf zimg.tar.gz
-          cd zimg-release-3.0.5 && ./autogen.sh && ./configure --prefix="$PREFIX" --enable-static --disable-shared && make -j"$NCPU" && make install
+          cd zimg-release-3.0.5 && ./autogen.sh && ./configure --prefix="$PREFIX" --enable-static --disable-shared STL_LIBS="-lc++" && make -j"$NCPU" && make install
           echo "::endgroup::"
 
           echo "::group::freetype 2.13.3"
@@ -485,7 +485,8 @@ jobs:
             --enable-audiotoolbox \
             --install-name-dir='@rpath' \
             --extra-cflags="-I${PREFIX}/include" \
-            --extra-ldflags="-L${PREFIX}/lib -Wl,-rpath,@loader_path/../lib"
+            --extra-ldflags="-L${PREFIX}/lib -Wl,-rpath,@loader_path/../lib" \
+            || { tail -n 60 ffbuild/config.log; exit 1; }
           make -j"$(sysctl -n hw.ncpu)"
           make install
 
