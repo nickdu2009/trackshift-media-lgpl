@@ -988,6 +988,7 @@ jobs:
       - name: Generate checksums and publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           cd media-assets
@@ -995,10 +996,10 @@ jobs:
           cat SHA256SUMS.txt
           TAG="${{ github.event.inputs.release_tag || 'media-lgpl-v1' }}"
           NOTES="Shared-libav* LGPL-only FFmpeg/FFprobe (${{ github.event.inputs.ffmpeg_version || '7.1.1' }}) + libmpv (${{ github.event.inputs.mpv_version || '0.40.0' }}) for TrackShift (darwin-arm64, darwin-x64, win32-x64). Excludes libx264, libx265, librubberband, libdvdcss, and self-compiled libopenh264."
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" media-lgpl-* SHA256SUMS.txt --clobber
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GH_REPO" media-lgpl-* SHA256SUMS.txt --clobber
           else
-            gh release create "$TAG" media-lgpl-* SHA256SUMS.txt \
+            gh release create "$TAG" --repo "$GH_REPO" --target "${{ github.sha }}" media-lgpl-* SHA256SUMS.txt \
               --title "TrackShift LGPL Media Assets (${TAG})" \
               --notes "$NOTES"
           fi
